@@ -11,9 +11,9 @@
 //
 // "three" は index.html の importmap で /static/vendor/three.module.min.js を指している。
 import * as THREE from "three";
-import { GLTFLoader } from "../vendor/GLTFLoader.js";
-import { clone as cloneSkinned } from "../vendor/SkeletonUtils.js";
-import { OrbitControls } from "../vendor/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { coatOf } from "./career.js";
 import { margin, Track as PlainTrack, TRACK_W, HORSE_LEN } from "./physics.js";
 import { makeJockey, makeSaddle, makeLabel } from "./jockey.js";
@@ -21,6 +21,24 @@ import { makeJockey, makeSaddle, makeLabel } from "./jockey.js";
 // 距離の単位はすべて「メートル」。3D 空間の 1 単位 = 1m として扱う。
 // 脚質ごとの「前半の前への出方」(本体のシミュレーション用。ゲームでは使わない)
 const STYLE_SHAPE = [0.14, 0.07, -0.05, -0.12];
+
+/** 前のフレームからの経過秒 (THREE.Clock は廃止予定なので、同じ使い方の小さな時計) */
+class FrameClock {
+  running = false;
+  last = 0;
+  start() {
+    this.running = true;
+    this.last = performance.now();
+  }
+  stop() {
+    this.running = false;
+  }
+  getDelta() {
+    const now = performance.now(), d = (now - this.last) / 1000;
+    this.last = now;
+    return d;
+  }
+}
 
 /** コースの形は physics.js と共通。3D 用に「外向きの法線」だけ足す */
 class Track extends PlainTrack {
@@ -34,7 +52,7 @@ class Track extends PlainTrack {
 
 // 空のグラデーション。縦長の小さなキャンバスに色を塗る。
 // 全天球 (equirect) として貼るので、上半分 = 天頂から地平線、下半分 = 地面の色。
-// 同じ絵を PMREM で環境マップにして、馬・ラチ・窓に空が映り込むようにする (起動時に 1 回作るだけ)。
+// 同じ絵を環境マップ (PMREM) にして、馬・ラチ・窓に空が映り込むようにする (起動時に 1 回作るだけ)。
 function skyTexture(stops, groundColor) {
   const t = gradientTexture([...stops.map(([o, c]) => [o * 0.5, c]), [0.52, groundColor], [1, groundColor]]);
   t.mapping = THREE.EquirectangularReflectionMapping;
@@ -107,25 +125,29 @@ export class RaceSim {
     this.running = false;
     this.visible = false;
     this.horses = [];
-    this.clock = new THREE.Clock(false);
+    this.clock = new FrameClock();
     this.t = 0;
     this.camPos = new THREE.Vector3(0, 60, 120);
     this.camLook = new THREE.Vector3();
   }
 
-  // three.js の準備。WebGL が使えない環境では例外になり、main.js 側でメッセージを表示する。
+  // three.js の準備。WebGPU で描き、使えないブラウザ・端末では自動で WebGL 2 に切り替わる (見た目は同じ)。
+  // どちらも使えない環境では例外になり、main.js 側でメッセージを表示する。
   //   - setPixelRatio を最大 2 に制限: 高解像度ディスプレイで描画が重くなりすぎないように
-  //   - PCFSoftShadowMap: 影の輪郭をやわらかくする
+  //   - PCFShadowMap: 影の輪郭をなめらかにする (WebGPU では Soft 版がなく、これが標準)
   //   - ACESFilmic: 映画のような明暗の付け方 (明るい空が白飛びしにくい)
   async init() {
-    const r = (this.renderer = new THREE.WebGLRenderer({
+    const r = (this.renderer = new THREE.WebGPURenderer({
       canvas: this.canvas,
       antialias: true,
       powerPreference: "high-performance",
+      forceWebGL: new URLSearchParams(location.search).has("webgl"), // ?webgl で WebGL 2 を試せる
     }));
+    await r.init();
+    this.gpu = !!r.backend.isWebGPUBackend; // true = WebGPU、false = WebGL 2 で動いている
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
     r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.0;
     this.canvas.addEventListener("webglcontextlost", (e) => {
@@ -215,8 +237,8 @@ export class RaceSim {
             ? [[0, "#8796a6"], [0.65, "#bcc5cd"], [1, "#dde2e6"]]
             : [[0, "#5f93cf"], [0.65, "#bcd5ec"], [1, "#eef2f4"]];
       const bg = skyTexture(stops, night ? "#141c12" : "#4f6b3a");
-      this.pmrem ??= new THREE.PMREMGenerator(this.renderer);
-      this.skies[key] = { bg, env: this.pmrem.fromEquirectangular(bg).texture, horizon: stops[2][1] };
+      // 環境マップ (映り込み) は、WebGPURenderer が空の絵から自動で作る (PMREM)
+      this.skies[key] = { bg, env: bg, horizon: stops[2][1] };
     }
     const sky = this.skies[key];
     this.scene.background = sky.bg;
@@ -528,6 +550,8 @@ export class RaceSim {
     stand.position.set(mid.x, 0, mid.z);
     stand.lookAt(stand.position.clone().add(tr.outward(tr.finish))); // 上段ほど外側 (+z) に
     W.add(stand);
+    this.stand = stand;
+    this.standLen = standLen;
 
     // 照明塔 (ナイターで発光) と木々
     this.lampMat = new THREE.MeshStandardMaterial({

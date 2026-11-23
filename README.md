@@ -2,6 +2,10 @@
 
 騎手になって馬を操る 3D 競馬アクション。新馬戦から勝ち上がり、クラシック三冠 (皐月賞・日本ダービー・菊花賞) を目指します。
 
+**遊ぶ: https://jockey-road.miuranosuketatsuya06.workers.dev** (Cloudflare Pages)
+
+描画は WebGPU (対応していないブラウザでは自動で WebGL 2)、レースと粒子の計算は WebAssembly (Rust) です。
+
 ## 遊ぶ
 
 ```sh
@@ -37,6 +41,9 @@ npm start   # または python3 -m http.server 8000
 ```sh
 npm test               # 物理・バランス・キャリアのテスト
 node tests/bots.mjs    # ボット同士の勝率表
+npm run wasm           # 計算エンジン (wasm/src/lib.rs, Rust) をビルド → wasm/engine.wasm
+npm run build          # 公開版を dist/ に
+npm run deploy         # Cloudflare Pages へ
 ```
 
 ランキングのサーバーは `server/` (Cloudflare Workers + D1)。
@@ -50,5 +57,5 @@ cd server && npx wrangler deploy   # デプロイ
 ## クレジット
 
 - 馬の 3D モデル: [Quaternius](https://quaternius.com/) (CC0) — `models/horse-LICENSE.txt`
-- three.js (MIT) — `vendor/LICENSE`
+- three.js r187 (MIT) — `vendor/LICENSE`
 - 騎手・コース・効果音・実況はこのゲームのために作ったもの

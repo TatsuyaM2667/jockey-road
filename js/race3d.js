@@ -6,39 +6,17 @@
 //   2. 各馬の位置 (d, lane) を 3D のモデルに写す
 //   3. カメラを動かし、HUD 用のコールバックを呼ぶ
 import * as THREE from "three";
+import { pass, uniform, uv, vec2, vec4, float, smoothstep, length, mix } from "three/tsl";
+import { bloom } from "three/addons/tsl/display/BloomNode.js";
+import { dof } from "three/addons/tsl/display/DepthOfFieldNode.js";
+import { film } from "three/addons/tsl/display/FilmNode.js";
+import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { RaceSim } from "./world.js";
-import {
-  createRace,
-  step,
-  standings,
-  remaining,
-  HORSE_LEN,
-  InputLog,
-} from "./physics.js";
+import { createRace, step, standings, remaining, HORSE_LEN, InputLog } from "./physics.js";
 import { WAKU_COLORS } from "./career.js";
-import { clone as cloneSkinned } from "../vendor/SkeletonUtils.js";
-import { EffectComposer } from "../vendor/postprocessing/EffectComposer.js";
-import { RenderPass } from "../vendor/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "../vendor/postprocessing/UnrealBloomPass.js";
-import { BokehPass } from "../vendor/postprocessing/BokehPass.js";
-import { OutputPass } from "../vendor/postprocessing/OutputPass.js";
+import { Effects } from "./fx.js";
 
 export const STEP = 1 / 120;
-const KICK_N = 1024; // 蹄が跳ね上げる砂・芝の粒 (使い回す)
-const RAIN_N = 1500; // 雨粒 (カメラの周りだけに降らせる)
-// 丸い粒の絵 (四角い点にならないように)
-function dotTexture() {
-  const c = document.createElement("canvas");
-  c.width = c.height = 32;
-  const g = c.getContext("2d"),
-    grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
-  grad.addColorStop(0, "rgba(255,255,255,1)");
-  grad.addColorStop(0.6, "rgba(255,255,255,.8)");
-  grad.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 32, 32);
-  return new THREE.CanvasTexture(c);
-}
 
 export class GameRace extends RaceSim {
   constructor(canvas, cb = {}) {
@@ -56,108 +34,68 @@ export class GameRace extends RaceSim {
 
   async init() {
     await super.init();
-    // 跳ね上げ: 1 つの Points に全頭ぶんをまとめる (描画は 1 回)
-    const kg = new THREE.BufferGeometry();
-    kg.setAttribute(
-      "position",
-      new THREE.BufferAttribute(new Float32Array(KICK_N * 3).fill(-50), 3),
-    );
-    this.kickVel = new Float32Array(KICK_N * 3);
-    this.kickNext = 0;
-    this.kickPts = new THREE.Points(
-      kg,
-      new THREE.PointsMaterial({
-        size: 0.22,
-        map: dotTexture(),
-        transparent: true,
-        depthWrite: false,
-        alphaTest: 0.05,
-      }),
-    );
-    this.kickPts.frustumCulled = false;
-    // 雨: 短い線をカメラの周りの箱の中に降らせ、下まで落ちたら上へ戻す
-    const rg = new THREE.BufferGeometry();
-    const rp = new Float32Array(RAIN_N * 6);
-    for (let i = 0; i < RAIN_N; i++) {
-      const x = (Math.random() - 0.5) * 80,
-        y = Math.random() * 40,
-        z = (Math.random() - 0.5) * 80;
-      rp.set([x, y, z, x + 0.05, y + 0.9, z], i * 6);
-    }
-    rg.setAttribute("position", new THREE.BufferAttribute(rp, 3));
-    this.rain = new THREE.LineSegments(
-      rg,
-      new THREE.LineBasicMaterial({
-        color: 0xc8d2dc,
-        transparent: true,
-        opacity: 0.35,
-        depthWrite: false,
-      }),
-    );
-    this.rain.frustumCulled = false;
-    this.scene.add(this.kickPts, this.rain);
+    // 粒子 (跳ね上げ・紙吹雪・花火・雨・フラッシュ)。計算は wasm、描画は instanced スプライト
+    this.fx = new Effects(this.scene);
 
     // 大型ビジョン: 別のカメラ (中継の構図) で先頭の馬を小さな画面に描き、ビジョンに貼る
-    this.visionRT = new THREE.WebGLRenderTarget(480, 136);
+    this.visionRT = new THREE.RenderTarget(480, 136);
     this.visionCam = new THREE.PerspectiveCamera(26, 58 / 16.4, 1, 3000);
     this.frameNo = 0;
     // ゴースト (自己ベストの走り) は半透明の青い馬で見せる
-    this.ghostMat = new THREE.MeshBasicMaterial({
-      color: 0x7fd0ff,
-      transparent: true,
-      opacity: 0.32,
-      depthWrite: false,
-    });
+    this.ghostMat = new THREE.MeshBasicMaterial({ color: 0x7fd0ff, transparent: true, opacity: 0.32, depthWrite: false });
 
-    // 後処理: 光のにじみ (ブルーム) と、ゴール後・発走前の背景ぼかし (被写界深度)。
-    // 描画が重くなるので「画質: 軽」では使わない
-    const r = this.renderer;
-    const size = r.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, {
-      type: THREE.HalfFloatType,
-      samples: 4, // 後処理を通すと renderer の antialias が効かないので、ここで MSAA
-    });
-    this.composer = new EffectComposer(r, rt);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(size.clone().multiplyScalar(0.5), 0.2, 0.4, 0.9);
-    this.bokeh = new BokehPass(this.scene, this.camera, {
-      focus: 20,
-      aperture: 0.0012,
-      maxblur: 0.004,
-    });
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(this.bokeh);
-    this.composer.addPass(new OutputPass());
+    // 後処理 (WebGPU のノードで組む)。画質「高」だけ:
+    //   走っている最中 … 光のにじみ (ブルーム) + スピード感の放射ぼかし (速いほど・ムチの瞬間ほど強い)
+    //   止まって見せる場面 (発走前・ゴール後) … ブルーム + 被写界深度 (馬にピント、背景をぼかす)
+    //   どちらも最後にフィルムの粒子と周辺減光 (ビネット) をうっすら
+    const scenePass = pass(this.scene, this.camera);
+    const color = scenePass.getTextureNode("output");
+    const viewZ = scenePass.getViewZNode();
+    this.bloomNode = bloom(color, 0.2, 0.4, 0.9);
+    this.speedBlur = uniform(0);
+    this.focus = uniform(20);
+    const center = vec2(0.5, 0.42);
+    // 放射ぼかし: 画面の中心へ向かって 8 回ずらして重ねる (中心はくっきり、端ほど流れる)
+    let acc = vec4(0);
+    for (let k = 0; k < 8; k++) acc = acc.add(color.sample(center.add(uv().sub(center).mul(float(1).sub(this.speedBlur.mul(k / 8))))));
+    const rushed = mix(color, acc.div(8), smoothstep(0.08, 0.55, length(uv().sub(center))));
+    const finish = (c) => {
+      const graded = film(c.add(this.bloomNode), float(0.12));
+      const vignette = smoothstep(1.05, 0.35, length(uv().sub(0.5)));
+      return vec4(graded.rgb.mul(mix(float(0.78), float(1), vignette)), 1);
+    };
+    this.pipeRun = new THREE.RenderPipeline(this.renderer, finish(rushed));
+    this.pipeFocus = new THREE.RenderPipeline(this.renderer, finish(dof(color, viewZ, this.focus, 7, 2.2)));
     this.setQuality(this.quality ?? "high");
   }
 
-  /** 画質: high (後処理あり) / low (後処理なし・解像度控えめ・ビジョンの更新を間引く) */
+  /** 画質: high (後処理あり・粒多め) / low (後処理なし・解像度控えめ・粒少なめ・ビジョンの更新を間引く) */
   setQuality(q) {
     this.quality = q;
     if (!this.renderer) return;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === "high" ? 2 : 1.25));
+    this.fx.rain.count = q === "high" ? 30000 : 9000;
     this.resize();
-  }
-
-  resize() {
-    super.resize();
-    if (!this.composer) return;
-    const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.composer.setPixelRatio(1);
-    this.composer.setSize(s.x, s.y);
   }
 
   /** 画面に描く (画質に合わせて後処理を通す) */
   draw() {
-    if (this.quality !== "high" || !this.composer) return this.renderer.render(this.scene, this.camera);
+    if (this.quality !== "high" || !this.pipeRun) return this.renderer.render(this.scene, this.camera);
     const night = this.night, wet = this.weather === "雨";
-    this.bloom.strength = night ? 0.55 : wet ? 0.12 : 0.2;
-    this.bloom.threshold = night ? 0.72 : 0.9;
+    this.bloomNode.strength.value = night ? 0.6 : wet ? 0.12 : 0.22;
+    this.bloomNode.threshold.value = night ? 0.7 : 0.9;
     // ぼかしは止まって見せる場面だけ (走っている最中は見たい物がぼけると困る)
     const focusOn = (this.camMode === "finish" || (this.camMode === "gate" && !this.running)) && this.player;
-    this.bokeh.enabled = !!focusOn;
-    if (focusOn) this.bokeh.uniforms.focus.value = this.camera.position.distanceTo(this.player.root.position);
-    this.composer.render();
+    if (focusOn) {
+      this.focus.value = this.camera.position.distanceTo(this.player.root.position);
+      this.pipeFocus.render();
+    } else {
+      // 騎手カメラで速いとき・ムチの瞬間に、画面の端を流す
+      const v = this.player && this.camMode === "jockey" ? this.player.v : 0;
+      const target = Math.min(0.06, Math.max(0, v - 15) * 0.012 + this.kick * 0.05);
+      this.speedBlur.value += (target - this.speedBlur.value) * 0.15;
+      this.pipeRun.render();
+    }
   }
 
   // 大型ビジョンの映像: 先頭の馬を外ラチの外から追う。数フレームに 1 回だけ描く (重さ対策)
@@ -169,14 +107,12 @@ export class GameRace extends RaceSim {
     const p = tr.at(h.s, h.lane), out = tr.outward(h.s);
     this.visionCam.position.set(p.x + out.x * 48 - p.dx * 6, 11, p.z + out.z * 48 - p.dz * 6);
     this.visionCam.lookAt(p.x + p.dx * 4, 1.5, p.z + p.dz * 4);
-    const r = this.renderer, auto = r.shadowMap.autoUpdate;
-    r.shadowMap.autoUpdate = false; // 影はメインの描画で作ったものを使い回す
+    const r = this.renderer;
     panel.visible = false;
     r.setRenderTarget(this.visionRT);
     r.render(this.scene, this.visionCam);
     r.setRenderTarget(null);
     panel.visible = true;
-    r.shadowMap.autoUpdate = auto;
   }
 
   /** ゴースト (前に記録した走り) を用意する。data = saveGhost で保存したもの */
@@ -265,17 +201,8 @@ export class GameRace extends RaceSim {
     this.road.material.color.setScalar(1 - wet * 0.1);
     this.road.material.roughness = 0.95 - wet * 0.12;
     this.road.material.envMapIntensity = 0.25 + wet * 0.2; // 乾いた走路は空をほとんど映さない
-    this.rain.visible = weather === "雨";
-    this.kickPts.material.color.set(
-      this.dirt
-        ? wet >= 2
-          ? 0x6e5236
-          : 0xb89468
-        : wet >= 2
-          ? 0x4a4026
-          : 0x7d6a40,
-    );
-    this.kickPts.geometry.attributes.position.array.fill(-50);
+    this.fx.reset({ dirt: this.dirt, wet, rain: weather === "雨", stand: this.stand, standLen: this.standLen, quality: this.quality, night });
+    this.celebrated = false;
     this.finishCut = false;
     this.roll = this.kick = 0;
     this.demo = demo;
@@ -300,7 +227,12 @@ export class GameRace extends RaceSim {
     this.camera.fov = 32;
     this.camera.updateProjectionMatrix();
     this.placeFromSim();
-    if (this.visionPanel) this.visionPanel.material.map = this.visionRT.texture;
+    if (this.visionPanel) {
+      this.visionPanel.material.map = this.visionRT.texture;
+      // WebGPURenderer で描いた絵 (レンダーターゲット) は上下が逆に貼られる (WebGPU・WebGL 2 どちらでも) ので反転する
+      const uvs = this.visionPanel.geometry.attributes.uv;
+      for (let i = 0; i < uvs.count; i++) uvs.setY(i, 1 - uvs.getY(i));
+    }
     this.makeGhost(demo ? null : ghost);
   }
 
@@ -389,7 +321,7 @@ export class GameRace extends RaceSim {
       g.act.timeScale = Math.max(0.35, gr.v / 15);
       g.mixer.update(this.running ? dt : 0);
     }
-    this.updateParticles(dt, real);
+    this.updateParticles(dt);
 
     // ゴールしたら、横から見るカメラに切り替える (見せ場)
     if (me?.finished && !this.finishCut && !this.demo) {
@@ -445,62 +377,31 @@ export class GameRace extends RaceSim {
       this.stop();
   }
 
-  // 跳ね上げ (走っている馬の後ろ脚の位置から、後ろ上へ飛ばして重力で落とす) と雨
-  updateParticles(dt, real) {
-    const pos = this.kickPts.geometry.attributes.position,
-      a = pos.array,
-      vel = this.kickVel;
-    const rate = this.dirt ? 50 : 28; // 1 頭・1 秒あたりの粒の数 (ダートのほうが砂が舞う)
-    for (const h of this.horses) {
-      if (h.v < 8 || !dt) continue;
-      h.kickAcc = (h.kickAcc ?? 0) + rate * dt * Math.min(1, (h.v - 8) / 8);
-      const fx = Math.sin(h.root.rotation.y),
-        fz = Math.cos(h.root.rotation.y);
-      while (h.kickAcc >= 1) {
-        h.kickAcc--;
-        const i = this.kickNext++ % KICK_N,
-          side = (Math.random() - 0.5) * 0.7;
-        a[i * 3] = h.root.position.x - fx * 1.0 + fz * side;
-        a[i * 3 + 1] = 0.1;
-        a[i * 3 + 2] = h.root.position.z - fz * 1.0 - fx * side;
-        const back = h.v * (0.15 + Math.random() * 0.2);
-        vel[i * 3] = fx * (h.v - back) + (Math.random() - 0.5) * 1.5;
-        vel[i * 3 + 1] = 1.5 + Math.random() * 2.5;
-        vel[i * 3 + 2] = fz * (h.v - back) + (Math.random() - 0.5) * 1.5;
-      }
-    }
-    for (let i = 0; i < KICK_N; i++) {
-      if (a[i * 3 + 1] < -1) continue;
-      vel[i * 3 + 1] -= 9.8 * dt;
-      a[i * 3] += vel[i * 3] * dt;
-      a[i * 3 + 1] += vel[i * 3 + 1] * dt;
-      a[i * 3 + 2] += vel[i * 3 + 2] * dt;
-      if (a[i * 3 + 1] < 0) a[i * 3 + 1] = -50; // 地面に落ちたら消す
-    }
-    pos.needsUpdate = true;
+  // 粒子: 走っている馬の位置・向き・速さを wasm に渡して跳ね上げを進め、雨・紙吹雪も進める
+  updateParticles(dt) {
+    const horses = this.horses.map((h) => ({
+      x: h.root.position.x,
+      z: h.root.position.z,
+      dx: Math.sin(h.root.rotation.y),
+      dz: Math.cos(h.root.rotation.y),
+      v: h.v,
+    }));
+    this.fx.update(dt, horses, this.camera.position, this.quality);
+  }
 
-    if (!this.rain.visible) return;
-    const rp = this.rain.geometry.attributes.position,
-      r = rp.array,
-      c = this.camera.position;
-    const fall = 22 * real;
-    for (let i = 0; i < RAIN_N; i++) {
-      const k = i * 6;
-      r[k + 1] -= fall;
-      r[k + 4] -= fall;
-      // カメラから離れた粒・地面に着いた粒は、カメラの近くの上空へ戻す
-      if (
-        r[k + 1] < 0 ||
-        Math.abs(r[k] - c.x) > 40 ||
-        Math.abs(r[k + 2] - c.z) > 40
-      ) {
-        const x = c.x + (Math.random() - 0.5) * 80,
-          y = 20 + Math.random() * 20,
-          z = c.z + (Math.random() - 0.5) * 80;
-        r.set([x, y, z, x + 0.05, y + 0.9, z], k);
-      }
-    }
-    rp.needsUpdate = true;
+  /** 自分の馬が勝ったときの演出 (main.js から呼ぶ)。big = GI など大きいレース */
+  celebrate(big) {
+    if (this.celebrated || !this.player) return;
+    this.celebrated = true;
+    const p = this.player.root.position, out = this.track.outward(this.player.s);
+    const sky = new THREE.Vector3(p.x - out.x * 90, 0, p.z - out.z * 90); // 内馬場のほう
+    const along = new THREE.Vector3(-out.z, 0, out.x);
+    const fireworks = this.night || big;
+    this.fx.celebrate(p, sky, along, { fireworks });
+    this.fx.setFlash(big ? 0.05 : 0.025);
+    setTimeout(() => this.fx.setFlash(0.006), 4000);
+    // ゴールの横顔を見せたあと、花火の上がる空を見上げるカメラへ
+    if (fireworks) setTimeout(() => { if (this.camMode === "finish") this.camMode = "victory"; }, 1500);
   }
 
   // カメラ:
@@ -543,6 +444,11 @@ export class GameRace extends RaceSim {
       );
       look = new THREE.Vector3(p.x, 1.6, p.z);
       fov = 34;
+    } else if (this.camMode === "victory") {
+      // 外ラチの外から、馬ごしに内馬場の空 (花火) を見上げる
+      pos = new THREE.Vector3(p.x + out.x * 18 - p.dx * 4, 2.2, p.z + out.z * 18 - p.dz * 4);
+      look = new THREE.Vector3(p.x - out.x * 60, 22, p.z - out.z * 60);
+      fov = 58;
     } else if (this.camMode === "aerial") {
       pos = new THREE.Vector3(
         p.x - p.dx * 30 + out.x * 40,

@@ -6,7 +6,8 @@
   <title>ジョッキーロード</title>
   <meta name="description" content="騎手になって馬を操り、新馬戦からクラシック三冠を目指す 3D 競馬ゲーム">
   <link rel="stylesheet" href="css/game.css">
-  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+  <!-- 開発時はビルドなしでそのまま動かす (公開版は npm run build で 1 つにまとめて縮めたものを使う) -->
+  <script type="importmap">{ "imports": { "three": "./vendor/three.webgpu.js", "three/webgpu": "./vendor/three.webgpu.js", "three/tsl": "./vendor/three.tsl.js", "three/addons/": "./vendor/addons/" } }</script>
 </head>
 <body>
   <!-- 3D の舞台はずっと後ろに置き、画面 (screen) を上に重ねる -->

@@ -736,7 +736,7 @@ function onEvents(events) {
           );
           if (mine) {
             sound.win();
-            confetti();
+            game.celebrate(current.race.cls >= 6); // 3D の紙吹雪・花火・スタンドのフラッシュ
           }
         }
         break;
@@ -1037,7 +1037,10 @@ try {
   gfx = localStorage.getItem(GFX) || gfx;
 } catch {}
 game.quality = gfx;
-const paintGfx = () => ($("#t-gfx").textContent = `画質: ${game.quality === "high" ? "高" : "軽"}`);
+const paintGfx = () => {
+  $("#t-gfx").textContent = `画質: ${game.quality === "high" ? "高" : "軽"}`;
+  $("#t-gfx").title = game.renderer ? (game.gpu ? "WebGPU で描画中" : "WebGL 2 で描画中 (WebGPU が使えない環境)") : "";
+};
 $("#t-gfx").onclick = () => {
   game.setQuality(game.quality === "high" ? "low" : "high");
   try {
@@ -1101,13 +1104,14 @@ try {
   game.setVisible(true);
   demo();
   show("title");
+  paintGfx();
   await splashMin;
   $("#splash").classList.add("gone");
   setTimeout(() => $("#splash").remove(), 800);
 } catch (e) {
   console.error(e);
   $("#splash-msg").textContent =
-    "3D を表示できませんでした。WebGL が使えるブラウザで開いてください。";
+    "3D を表示できませんでした。WebGPU か WebGL 2 が使えるブラウザで開いてください。";
 }
 // 開発・テスト用 (ブラウザのコンソールから触れる)
 window.__game = {

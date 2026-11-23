@@ -21,8 +21,5 @@
     "preios": "npm run bundle-game",
     "ios": "expo start --ios"
   },
-  "private": true,
-  "devDependencies": {
-    "esbuild": "^0.28.2"
-  }
+  "private": true
 }

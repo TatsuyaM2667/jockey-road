@@ -1,0 +1,11 @@
+// 公開サイトの設定 (Cloudflare Pages。いまの Pages は Workers の静的アセットとして動く)
+// デプロイ: npm run deploy (= npm run build で dist/ を作ってから wrangler deploy)
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jockey-road",
+  "compatibility_date": "2026-11-19",
+  "assets": {
+    // 上げるのはビルド結果 (dist/) だけ。ソースやテストは公開しない
+    "directory": "./dist"
+  }
+}

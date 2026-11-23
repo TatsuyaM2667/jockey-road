@@ -1,0 +1,3 @@
+# rustup の rust-lld がこの環境 (musl) で落ちるため、システムの wasm-ld (LLVM) でリンクする
+[target.wasm32-unknown-unknown]
+linker = "wasm-ld"
