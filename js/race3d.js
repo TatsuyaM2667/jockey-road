@@ -14,9 +14,12 @@ import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { RaceSim } from "./world.js";
 import { createRace, step, standings, remaining, HORSE_LEN, InputLog } from "./physics.js";
 import { WAKU_COLORS } from "./career.js";
+import { makeLabel } from "./jockey.js";
 import { Effects } from "./fx.js";
 
 export const STEP = 1 / 120;
+// 通信対戦のほかの人の馬の色 (枠の色と見分けやすい明るい色。ゴーストの水色とまぎれる青系は使わない)
+const REMOTE_COLORS = [0xff7a59, 0xc792ff, 0x7cf29a, 0xffd84d, 0xff6fb5, 0xffffff, 0xb6e36b];
 
 export class GameRace extends RaceSim {
   constructor(canvas, cb = {}) {
@@ -122,12 +125,18 @@ export class GameRace extends RaceSim {
     if (!data) return;
     const { params, log } = data;
     const sim = createRace({ track: this.track, distance: params.distance, surface: params.surface, going: params.going, field: params.field, seed: params.seed });
+    const index = sim.runners.findIndex((r) => r.isPlayer);
+    this.ghost = { sim, input: new InputLog(log), index, time: data.time, ...this.phantom(this.ghostMat) };
+  }
+
+  /** 半透明の 1 色の馬 (ゴーストと、通信対戦のほかの人)。レースの計算には入らず、見えるだけ */
+  phantom(material) {
     const model = cloneSkinned(this.horseProto);
     model.scale.setScalar(this.protoScale);
     if (this.protoAlongX) model.rotation.y = -Math.PI / 2;
     model.traverse((o) => {
       if (o.isMesh) {
-        o.material = this.ghostMat;
+        o.material = material;
         o.castShadow = false;
       }
     });
@@ -137,8 +146,50 @@ export class GameRace extends RaceSim {
     const act = mixer.clipAction(this.gallop);
     act.play();
     this.scene.add(root);
-    const index = sim.runners.findIndex((r) => r.isPlayer);
-    this.ghost = { sim, input: new InputLog(log), root, mixer, act, index, time: data.time };
+    return { root, mixer, act };
+  }
+
+  /**
+   * 通信対戦のほかの人の位置を受け取る (1 秒に 10 回くらい)。
+   * 届く間は前の位置から速さで先読みして動かし、カクつかないようにする。no = 表示用の番号 (色と名札)
+   */
+  setRemote(id, { name, no, d, lane, v }) {
+    this.remotes ??= new Map();
+    let r = this.remotes.get(id);
+    if (!r) {
+      const color = REMOTE_COLORS[no % REMOTE_COLORS.length];
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, depthWrite: false });
+      r = { ...this.phantom(mat), d: 0, lane: 1, v: 0, at: 0 };
+      const label = makeLabel({ num: no + 1, name, color: `#${color.toString(16).padStart(6, "0")}` });
+      label.position.set(0, this.horseHeight + 1.0, 0);
+      r.root.add(label);
+      this.remotes.set(id, r);
+    }
+    Object.assign(r, { d, lane, v, at: performance.now() });
+  }
+
+  removeRemote(id) {
+    const r = this.remotes?.get(id);
+    if (!r) return;
+    this.scene.remove(r.root);
+    this.remotes.delete(id);
+  }
+
+  clearRemotes() {
+    for (const id of [...(this.remotes?.keys() ?? [])]) this.removeRemote(id);
+  }
+
+  updateRemotes(dt) {
+    if (!this.remotes?.size || !this.sim) return;
+    const now = performance.now();
+    for (const r of this.remotes.values()) {
+      const ahead = r.v * Math.min(1, (now - r.at) / 1000); // 次が届くまでの先読み (長くても 1 秒ぶん)
+      const p = this.track.at(this.sim.startS + r.d + ahead, r.lane);
+      r.root.position.set(p.x, 0, p.z);
+      r.root.rotation.y = Math.atan2(p.dx, p.dz);
+      r.act.timeScale = Math.max(0.35, r.v / 15);
+      r.mixer.update(dt);
+    }
   }
 
   /** いまのレースを、あとでリプレイ・ゴーストにできる形で返す */
@@ -234,6 +285,7 @@ export class GameRace extends RaceSim {
       for (let i = 0; i < uvs.count; i++) uvs.setY(i, 1 - uvs.getY(i));
     }
     this.makeGhost(demo ? null : ghost);
+    this.clearRemotes();
   }
 
   /** ゲートが開く: 全馬が走り出す */
@@ -321,6 +373,7 @@ export class GameRace extends RaceSim {
       g.act.timeScale = Math.max(0.35, gr.v / 15);
       g.mixer.update(this.running ? dt : 0);
     }
+    this.updateRemotes(dt);
     this.updateParticles(dt);
 
     // ゴールしたら、横から見るカメラに切り替える (見せ場)

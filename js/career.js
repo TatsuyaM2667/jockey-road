@@ -609,3 +609,19 @@ export function saveGhost(key, data) {
   } catch {}
   return true;
 }
+
+// --- 通信対戦 ---
+/**
+ * 部屋から配られたシードで、全員が同じレースと出走表を作る (同じシードなら必ず同じ)。
+ * 人間の馬は全員同じ能力 (腕で勝負)。名前の違いで出走表が変わらないよう、作るときは仮の名前にして後で差し替える
+ */
+export function versusRace(seed, myName) {
+  const rnd = seeded(seed * 7 + 3);
+  const course = pick(rnd, COURSES);
+  const distance = pick(rnd, [1200, 1600, 2000, 2400]);
+  const surface = rnd() < 0.75 ? "芝" : "ダート";
+  const race = { name: `${course.name} ${surface}${distance}m`, course: course.name, distance, surface, cls: 5, className: "通信対戦", n: 12, prize: 0, seed, ...weatherOf(seed) };
+  const me = { name: "あなた", coat: "鹿毛", style: 1, stats: { spd: 66, sta: 66, pow: 66, guts: 66 }, cond: 2 };
+  const field = buildField(race, me, null).map((f) => (f.isPlayer ? { ...f, name: myName } : f));
+  return { race, field, night: seeded(seed)() < 0.25 };
+}

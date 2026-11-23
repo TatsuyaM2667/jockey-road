@@ -91,5 +91,5 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#070d0b" },
+  root: { flex: 1, backgroundColor: "#13201a" },
 });

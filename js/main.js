@@ -6,6 +6,7 @@
 import { GameRace, STEP } from "./race3d.js";
 import * as Online from "./online.js";
 import { seg } from "./board.js";
+import * as Net from "./net.js";
 import { Sound } from "./audio.js";
 import * as C from "./career.js";
 import {
@@ -64,6 +65,7 @@ function show(id) {
   $$("[data-screen]").forEach((s) => (s.hidden = s.id !== id));
   document.body.classList.toggle("racing", id === "race");
   document.body.classList.toggle("on-title", id === "title"); // 右上の設定はタイトルだけに出す
+  if (id === "title") leaveRoom(); // タイトルへ戻ったら通信対戦の部屋から抜ける
   screens[id]?.();
   if (id !== "race" && id !== "replay" && !game.demo) demo();
 }
@@ -338,8 +340,9 @@ screens.paddock = () => {
       )
       .join("");
 };
-$("#pd-back").onclick = () =>
-  show(current.mode === "career" ? "stable" : "quick");
+/** レースや出馬表から戻る画面 (遊び方ごと) */
+const backScreen = () => ({ career: "stable", versus: "versus" })[current.mode] ?? "quick";
+$("#pd-back").onclick = () => show(backScreen());
 $("#pd-go").onclick = () => startRace();
 
 // ---------------- レース ----------------
@@ -426,7 +429,7 @@ function endRace() {
 $("#h-quit").onclick = () => {
   if (!confirm("レースをやめますか? (キャリアでは成績に残りません)")) return;
   endRace();
-  show(current.mode === "career" ? "stable" : "quick");
+  show(backScreen());
 };
 const CAM_NAMES = { jockey: "騎手", side: "中継", aerial: "上空" };
 function cycleCam() {
@@ -639,6 +642,19 @@ function onFrame(sim) {
   }
   drawMap(sim);
 
+  // 通信対戦: 自分の位置を 1 秒に 10 回、ゴールしたらタイムを部屋へ送る
+  if (current.mode === "versus" && vs) {
+    if (raceState.phase === "run" && now - (raceState.sentAt ?? 0) > 100) {
+      raceState.sentAt = now;
+      vs.net.send({ t: "pos", d: me.d, lane: me.lane, v: me.v });
+    }
+    if (me.finished && !raceState.sentFinish) {
+      raceState.sentFinish = true;
+      vs.times.set(vs.me, me.finishT);
+      vs.net.send({ t: "finish", time: me.finishT });
+    }
+  }
+
   if (me.finished && !raceState.finishedAt) {
     raceState.finishedAt = now;
     raceState.timers.push(setTimeout(showResult, 3200));
@@ -845,7 +861,7 @@ function showResult() {
       : facts([["勝ち馬", esc(res[0].name)], ["勝ちタイム", fmtTime(res[0].time)], ["勝ち馬との差", margin(behind)]]);
 
   const notes = [];
-  let next = current.mode === "career" ? "training" : "quick";
+  let next = backScreen() === "stable" ? "training" : backScreen();
   if (current.mode === "career") {
     const out = C.finishRace(career, race, place, res.length, {
       pop: mine.pop,
@@ -881,7 +897,9 @@ function showResult() {
         return `<tr class="${f.isPlayer ? "me" : f.isRival ? "foe" : ""}"><td class="num">${i + 1}</td><td class="num">${f.num}</td><td>${esc(f.name)}</td><td>${i === 0 ? fmtTime(r.time) : margin(r.gap)}</td><td class="num">${f.pop}</td></tr>`;
       })
       .join("");
-  $("#rs-again").hidden = current.mode === "career";
+  $("#rs-again").hidden = current.mode !== "quick";
+  $("#rs-versus").hidden = current.mode !== "versus";
+  if (current.mode === "versus") renderVersusResult();
   $("#rs-next").onclick = () =>
     next === "ending" ? ending(current.outcome?.triple) : show(next);
   show("result");
@@ -958,6 +976,88 @@ $("#ed-send").onclick = async () => {
   }
 };
 $("#btn-rank").onclick = () => show("ranking");
+
+// ---------------- 通信対戦 ----------------
+// 部屋 (数字 4 桁) に入った人どうしで、同じシードの同じレースを手元で走らせ、位置とタイムだけを送り合う。
+// ほかの人の馬は半透明の色つきの馬で見える (ぶつかりはしない)。順位はゴールのタイムで決める
+let vs = null; // { net, code, me, host, players: [{id, name}], times: Map(id → 秒) }
+$("#btn-versus").onclick = () => show("versus");
+screens.versus = () => {
+  $("#vs-join").hidden = !!vs;
+  $("#vs-lobby").hidden = !vs;
+  if (!vs) return;
+  $("#vs-code-show").innerHTML = seg(vs.code, `部屋番号 ${vs.code}`);
+  $("#vs-players").innerHTML = vs.players
+    .map((p, i) => `<tr class="${p.id === vs.me ? "me" : ""}"><td class="num">${i + 1}</td><td>${esc(p.name)}${p.id === vs.me ? " (あなた)" : ""}</td><td>${p.id === vs.host ? "ホスト" : ""}</td></tr>`)
+    .join("");
+  const host = vs.me === vs.host;
+  $("#vs-start").hidden = !host;
+  $("#vs-msg").textContent = host ? `${vs.players.length}人が入っています。そろったらスタート` : "ホストがスタートするのを待っています";
+};
+function enterRoom(code) {
+  const name = $("#vs-name").value.trim();
+  if (!name) return ($("#vs-msg").textContent = "名前を入れてください");
+  if (!/^\d{4}$/.test(code)) return ($("#vs-msg").textContent = "部屋番号は数字 4 桁です");
+  $("#vs-msg").textContent = "つないでいます…";
+  const room = { code, me: null, host: null, players: [], times: new Map() };
+  room.net = Net.join(code, name, {
+    on: (m) => onVersus(room, m),
+    onClose: (reason) => {
+      if (vs !== room) return;
+      vs = null;
+      if (raceState && current?.mode === "versus") endRace();
+      show("versus");
+      $("#vs-msg").textContent = reason;
+    },
+  });
+  vs = room;
+}
+function onVersus(room, m) {
+  if (vs !== room) return;
+  if (m.t === "room") {
+    Object.assign(room, { me: m.you, host: m.host, players: m.players });
+    for (const id of game.remotes?.keys() ?? []) if (!m.players.some((p) => p.id === id)) game.removeRemote(id);
+    if (!raceState && $("#versus").hidden === false) screens.versus();
+    if (!$("#result").hidden && current?.mode === "versus") renderVersusResult();
+  } else if (m.t === "go") {
+    const me = room.players.find((p) => p.id === room.me);
+    const { race, field, night } = C.versusRace(m.seed, me?.name ?? "あなた");
+    room.times = new Map();
+    current = { race, field, mode: "versus", night };
+    if (raceState) endRace();
+    startRace();
+  } else if (m.t === "pos" && raceState && current?.mode === "versus") {
+    const no = room.players.findIndex((p) => p.id === m.id);
+    const name = room.players[no]?.name ?? "";
+    game.setRemote(m.id, { name, no: Math.max(0, no), d: m.d, lane: m.lane, v: m.v });
+  } else if (m.t === "finish") {
+    room.times.set(m.id, m.time);
+    if (!$("#result").hidden && current?.mode === "versus") renderVersusResult();
+  } else if (m.t === "left") game.removeRemote(m.id);
+}
+/** 結果画面の「対戦の順位」(ゴールのタイム順。まだ走っている人は下に) */
+function renderVersusResult() {
+  if (!vs) return;
+  const rows = vs.players
+    .map((p) => ({ ...p, time: vs.times.get(p.id) }))
+    .sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity));
+  $("#rs-versus").innerHTML =
+    `<h3>対戦の順位</h3><table class="field">${rows
+      .map((p, i) => `<tr class="${p.id === vs.me ? "me" : ""}"><td class="num">${p.time == null ? "" : i + 1}</td><td>${esc(p.name)}</td><td class="num">${p.time == null ? "走っています" : fmtTime(p.time)}</td></tr>`)
+      .join("")}</table>`;
+}
+$("#vs-create").onclick = () => enterRoom(Net.newCode());
+$("#vs-enter").onclick = () => enterRoom($("#vs-code").value.trim());
+$("#vs-start").onclick = () => vs?.net.send({ t: "start" });
+function leaveRoom() {
+  vs?.net.close();
+  vs = null;
+}
+$("#vs-leave").onclick = () => {
+  leaveRoom();
+  screens.versus();
+  $("#vs-msg").textContent = "";
+};
 screens.ranking = async () => {
   const el = $("#rank-list");
   el.innerHTML = `<p class="muted">読み込み中…</p>`;

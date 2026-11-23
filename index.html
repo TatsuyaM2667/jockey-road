@@ -25,7 +25,7 @@
   <!-- タイトル -->
   <section class="screen" id="title" data-screen>
     <div class="title-box">
-      <h1 class="logo">ジョッキーロード</h1>
+      <h1 class="logo" aria-label="ジョッキーロード"><span aria-hidden="true">ジョッキ<i class="bar"></i>ロ<i class="bar"></i>ド</span></h1>
       <p class="lead">騎手になって、新馬戦からクラシック三冠へ。</p>
       <div class="actions">
         <button class="btn primary big" id="btn-continue" hidden>続きから</button>
@@ -33,6 +33,7 @@
       </div>
       <nav class="list" aria-label="メニュー">
         <button class="list-row" id="btn-quick">クイックレース</button>
+        <button class="list-row" id="btn-versus">通信対戦</button>
         <button class="list-row" id="btn-rank">ランキング</button>
         <button class="list-row" id="btn-hall">殿堂</button>
         <button class="list-row" id="btn-help">遊び方</button>
@@ -156,6 +157,7 @@
     <div class="panel wide">
       <p class="kicker" id="rs-kicker"></p>
       <div class="place" id="rs-place"></div>
+      <div class="vs-result" id="rs-versus" hidden></div>
       <div id="rs-line"></div>
       <div class="banner" id="rs-banner" hidden></div>
       <div class="table-wrap"><table class="field" id="rs-table"></table></div>
@@ -192,6 +194,28 @@
     <div class="replay-bar"><b>リプレイ</b><button class="btn small" id="rp-cam">カメラ: 中継</button><button class="btn small" id="rp-back">結果に戻る</button></div>
   </section>
 
+  <!-- 通信対戦 -->
+  <section class="screen panel-screen" id="versus" data-screen hidden>
+    <div class="panel">
+      <h2>通信対戦</h2>
+      <div id="vs-join">
+        <p class="muted">同じ部屋番号に入った人 (8 人まで) と、同じレースを走ってタイムを競います。</p>
+        <div class="form">
+          <label>あなたの名前 <input id="vs-name" maxlength="12" autocomplete="nickname" placeholder="12 文字まで"></label>
+          <label>部屋番号 <input id="vs-code" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="数字 4 桁"></label>
+        </div>
+        <div class="row"><button class="btn" data-go="title">戻る</button><button class="btn" id="vs-enter">部屋に入る</button><button class="btn primary big" id="vs-create">部屋を作る</button></div>
+      </div>
+      <div id="vs-lobby" hidden>
+        <p class="kicker">部屋番号 (相手に伝える)</p>
+        <div class="vs-code" id="vs-code-show"></div>
+        <table class="field" id="vs-players"></table>
+        <div class="row"><button class="btn" id="vs-leave">部屋を出る</button><button class="btn primary big" id="vs-start">スタート</button></div>
+      </div>
+      <p class="muted" id="vs-msg" aria-live="polite"></p>
+    </div>
+  </section>
+
   <!-- オンラインのランキング -->
   <section class="screen panel-screen" id="ranking" data-screen hidden>
     <div class="panel wide">
@@ -216,6 +240,7 @@
         <div><h3>天気と馬場</h3><p>雨で馬場が渋ると (稍重・重・不良)、芝は遅くなりスタミナも余計に使う。ダートは少し速くなる。パドックで確かめて、仕掛けどころを考えよう。</p></div>
         <div><h3>スキル</h3><p>2勝クラス・オープン・GII に上がると、2 つの候補から 1 つ覚えられる (末脚・根性・道悪巧者など)。</p></div>
         <div><h3>キャリアのできごと</h3><p>ケガ (能力が落ちて調教できない)、遠征 (輸送で調子が落ちることがある)、乗り替わり (3 戦続けて掲示板を外すと警告。次も外すと 1 戦ほかの騎手が乗る)。</p></div>
+        <div><h3>通信対戦</h3><p>「部屋を作る」で数字 4 桁の部屋番号が出る。相手はその番号で「部屋に入る」。ホストがスタートすると、全員が同じレースを走り、ゴールのタイムで順位が決まる (ほかの人の馬は色つきの半透明で見える。ぶつかりはしない)。8 人まで。</p></div>
         <div><h3>リプレイとゴースト</h3><p>結果画面からリプレイを見られる。同じコース・馬場・距離の自己ベストは青いゴーストになって一緒に走る。</p></div>
         <div><h3>スタミナ切れ</h3><p>0 になると脚が上がって失速する。長い距離ほど配分が大事。</p></div>
         <div><h3>キャリア</h3><p>1 着で次のクラスへ。レースごとに調教で能力を伸ばし、最後は GI の三冠 (皐月賞・日本ダービー・菊花賞) に挑む。宿敵もあなたと一緒に強くなる。</p></div>
@@ -234,7 +259,7 @@
   <!-- 起動スプラッシュ: 掲示板の板にロゴ。下の小さなランプが順に点いて、読み込み中だと分かる -->
   <div class="splash" id="splash" aria-label="ジョッキーロード 起動中">
     <div class="splash-logo">
-      <h1 class="logo">ジョッキーロード</h1>
+      <h1 class="logo" aria-label="ジョッキーロード"><span aria-hidden="true">ジョッキ<i class="bar"></i>ロ<i class="bar"></i>ド</span></h1>
       <div class="splash-bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
       <p class="splash-msg" id="splash-msg"></p>
     </div>

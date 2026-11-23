@@ -1,9 +1,13 @@
 // ジョッキーロードのランキング API (Cloudflare Workers + D1)
 //   GET  /api/scores?limit=50  … 獲得賞金の多い順
 //   POST /api/scores           … { jockey, horse, races, wins, money, triple, gi } を登録し、順位を返す
+//   GET  /api/room/1234 (WebSocket) … 通信対戦の部屋 (room.js)
 // ゲームは静的サイト・アプリのどこからでも呼ぶので CORS は全許可 (読み書きするのは公開のランキングだけ)。
 
-const GI = ["皐月賞", "日本ダービー", "菊花賞"];
+export { Room } from "./room.js";
+
+import { validate } from "./check.js";
+
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
@@ -11,22 +15,6 @@ const CORS = {
 };
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", ...CORS } });
-
-// 制御文字・前後の空白を除き、長さを制限する
-const clean = (v, max) =>
-  typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max) : "";
-const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
-
-/** 送られてきた成績を確かめる。おかしければ null */
-export function validate(b) {
-  if (!b || typeof b !== "object") return null;
-  const jockey = clean(b.jockey, 12), horse = clean(b.horse, 20);
-  const races = int(b.races, 1, 200), wins = int(b.wins, 0, 200), money = int(b.money, 0, 2_000_000);
-  const gi = Array.isArray(b.gi) ? [...new Set(b.gi.filter((g) => GI.includes(g)))] : [];
-  if (!jockey || !horse || races == null || wins == null || money == null || wins > races) return null;
-  const triple = b.triple === true && gi.length === 3;
-  return { jockey, horse, races, wins, money, triple, gi };
-}
 
 async function ipHash(req) {
   const ip = req.headers.get("cf-connecting-ip") || "";
@@ -38,6 +26,9 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
+    // 通信対戦の部屋: /api/room/1234 (数字 4 桁) → その番号の Durable Object へ WebSocket をつなぐ
+    const room = url.pathname.match(/^\/api\/room\/(\d{4})$/);
+    if (room) return env.ROOM.get(env.ROOM.idFromName(room[1])).fetch(req);
     if (url.pathname !== "/api/scores") return json({ error: "見つかりません" }, 404);
 
     if (req.method === "GET") {

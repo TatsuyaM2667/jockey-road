@@ -199,13 +199,27 @@ kbd {
     width: min(440px, 100%);
     margin-left: clamp(0px, 7vw, 110px);
 }
+/* ロゴ: 前へ傾けた太い字。2 つの長音「ー」を、ゴール前の直線のような琥珀のランプの帯に置き換える */
 .logo {
     font-size: clamp(34px, 4.6vw, 60px);
     line-height: 1.1;
     margin: 0 0 14px;
-    font-weight: 800;
+    font-weight: 900;
     white-space: nowrap; /* 「ジョッキーロ / ード」と途中で折り返さない */
-    letter-spacing: -0.02em;
+    letter-spacing: -0.04em;
+}
+.logo > span {
+    display: inline-flex;
+    align-items: center;
+    transform: skewX(-12deg);
+    transform-origin: 0 100%;
+}
+.logo .bar {
+    display: inline-block;
+    width: 1.05em;
+    height: 0.17em;
+    margin: 0 0.06em 0 0.04em;
+    background: var(--lamp);
 }
 .lead {
     font-size: 17px;
@@ -1074,4 +1088,24 @@ body:not(.on-title) .corner {
         animation: none !important;
         transition: none !important;
     }
+}
+
+/* 通信対戦: 部屋番号はランプの数字で大きく */
+.vs-code {
+    font-size: 64px;
+    line-height: 1;
+    margin: 6px 0 18px;
+}
+#vs-msg {
+    margin: 16px 0 0;
+}
+.vs-result {
+    margin: 4px 0 18px;
+}
+.vs-result h3 {
+    margin: 0;
+}
+.vs-result td:first-child,
+#vs-players td:first-child {
+    width: 2.5em;
 }

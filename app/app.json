@@ -6,7 +6,7 @@
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#070d0b",
+    "backgroundColor": "#13201a",
     "ios": {
       "supportsTablet": true,
       "requireFullScreen": true,
@@ -15,7 +15,7 @@
     "android": {
       "package": "app.jockeyroad.game",
       "adaptiveIcon": {
-        "backgroundColor": "#070d0b",
+        "backgroundColor": "#13201a",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -31,7 +31,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 260,
           "resizeMode": "contain",
-          "backgroundColor": "#070d0b"
+          "backgroundColor": "#13201a"
         }
       ]
     ],

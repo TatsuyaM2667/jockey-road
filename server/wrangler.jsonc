@@ -1,8 +1,11 @@
-// ランキング API の設定。デプロイ: cd server && npx wrangler deploy
+// ランキング API と通信対戦の部屋の設定。デプロイ: cd server && npx wrangler deploy
 {
   "name": "jockey-road-ranking",
   "main": "worker.js",
   "compatibility_date": "2026-11-01",
+  // 通信対戦の部屋 (room.js)。無料プランでは SQLite 版の Durable Objects だけが使える
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   "d1_databases": [
     {
       "binding": "DB",

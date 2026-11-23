@@ -5,7 +5,7 @@
   "description": "騎手になって馬を操る 3D 競馬ゲーム (WebGPU + WebAssembly)",
   "scripts": {
     "start": "python3 -m http.server 8000",
-    "test": "node --test tests/ server/",
+    "test": "node --import ./server/test/register.mjs --test tests/ server/",
     "wasm": "cd wasm && cargo build --release --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/release/jockey_engine.wasm engine.wasm",
     "build": "node scripts/build.mjs",
     "deploy": "npm run build && npx wrangler deploy",

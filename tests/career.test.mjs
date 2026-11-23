@@ -101,3 +101,12 @@ test("イベント: 乗り替わり・スキル・遠征が起き、同じ seed 
   const out = subRace(c);
   assert(!c.subNext && c.history.at(-1).sub && out.place >= 1);
 });
+
+test("通信対戦: 同じシードなら名前が違っても同じレース・同じ相手", async () => {
+  const { versusRace } = await import("../js/career.js");
+  const a = versusRace(12345, "たろう"), b = versusRace(12345, "サクラボルト");
+  assert.equal(a.race.course, b.race.course);
+  assert.deepEqual(a.field.map((f) => f.isPlayer ? "me" : f.name), b.field.map((f) => f.isPlayer ? "me" : f.name));
+  assert.deepEqual(a.field.map((f) => f.stats), b.field.map((f) => f.stats));
+  assert.equal(a.field.find((f) => f.isPlayer).name, "たろう");
+});
