@@ -5,6 +5,7 @@
 // タイトルなどでは AI だけのレースを流し (デモ)、出走するとプレイヤーの馬を入れて作り直す。
 import { GameRace, STEP } from "./race3d.js";
 import * as Online from "./online.js";
+import { seg } from "./board.js";
 import { Sound } from "./audio.js";
 import * as C from "./career.js";
 import {
@@ -41,6 +42,9 @@ const STYLE_NOTE = [
   "中団でためて直線で伸びる",
   "最後方から一気。瞬発力が武器",
 ];
+/** 項目と値の組を、出馬表のような <dl> に並べる (値が空の組は出さない) */
+const facts = (pairs) =>
+  `<dl class="facts">${pairs.filter((p) => p && p[1] !== "" && p[1] != null).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
 const gradeClass = (name) =>
   ({ GI: "g1", GII: "g2", GIII: "g3", オープン: "op" })[name] ?? "";
 
@@ -59,6 +63,7 @@ const screens = {};
 function show(id) {
   $$("[data-screen]").forEach((s) => (s.hidden = s.id !== id));
   document.body.classList.toggle("racing", id === "race");
+  document.body.classList.toggle("on-title", id === "title"); // 右上の設定はタイトルだけに出す
   screens[id]?.();
   if (id !== "race" && id !== "replay" && !game.demo) demo();
 }
@@ -76,6 +81,8 @@ document.addEventListener("click", (e) => {
 // --- タイトル ---
 screens.title = () => {
   $("#btn-continue").hidden = !(career && !career.retired);
+  // 主ボタンは 1 つだけ: 続きがあれば「続きから」を主に、「キャリアを始める」は控えめに
+  $("#btn-new").classList.toggle("primary", $("#btn-continue").hidden);
 };
 $("#btn-continue").onclick = () => show("stable");
 $("#btn-new").onclick = () => {
@@ -134,16 +141,16 @@ screens.stable = () => {
   if (!career) return show("title");
   const h = career.horse;
   $("#st-name").innerHTML = `${swatch(h.coat)}${esc(h.name)}`;
-  $("#st-sub").textContent =
-    `${C.STYLES[h.style]} ・ ${h.coat} ・ ${career.races}戦${career.wins}勝 ・ 獲得賞金 ${yen(career.money)}`;
+  $("#st-name").title = h.coat;
+  // 馬のことは 1 行の欄にまとめる (調子・スキルもここ)
+  $("#st-sub").innerHTML = facts([
+    ["脚質", C.STYLES[h.style]],
+    ["調子", C.CONDITIONS[career.cond]],
+    ["戦績", `${career.races}戦${career.wins}勝`],
+    ["獲得賞金", yen(career.money)],
+    ["スキル", (h.skills ?? []).length ? h.skills.map((k) => `<span title="${esc(SKILLS[k])}">${esc(k)}</span>`).join("、") : "なし"],
+  ]);
   $("#st-stats").innerHTML = statBars(h.stats);
-  $("#st-cond").innerHTML =
-    `調子: <b>${C.CONDITIONS[career.cond]}</b> ・ 所属 ${career.home ?? "美浦"}`;
-  $("#st-skills").innerHTML = (h.skills ?? []).length
-    ? h.skills
-        .map((k) => `<span class="tag" title="${esc(SKILLS[k])}">${esc(k)}</span>`)
-        .join("")
-    : `<span class="muted">スキルなし (昇級で覚える)</span>`;
   // お知らせ (レースのあとのできごと) とスキルの選択
   const notes = career.notes ?? [];
   const offer = career.skillOffer;
@@ -169,23 +176,17 @@ screens.stable = () => {
       }),
   );
   const r = career.rival;
-  $("#st-rival").innerHTML = r
-    ? `宿敵 <b>${esc(r.name)}</b> (${C.STYLES[r.style]}) — どのクラスでも立ちはだかり、あなたと一緒に強くなる`
-    : "";
+  $("#st-rival").innerHTML = r ? `宿敵 <b>${esc(r.name)}</b> (${C.STYLES[r.style]})` : "";
   const race = C.nextRace(career);
   $("#st-next").innerHTML =
     `<div class="rc-name"><span class="grade ${gradeClass(race.className)}">${esc(race.className)}</span>${esc(race.name)}</div>
-    <div class="rc-meta">${esc(race.course)} ${race.surface}${race.distance}m ・ ${race.n}頭立て ・ 1着賞金 ${yen(race.prize)}</div>
-    ${race.trip ? `<div class="rc-meta trip">遠征${race.tripTired ? ": 輸送の疲れで調子が 1 段下がる" : ": 輸送は無事。いつもどおり走れる"}</div>` : ""}
+    ${facts([["コース", `${esc(race.course)} ${race.surface}${race.distance}m`], ["頭数", `${race.n}頭`], ["1着賞金", yen(race.prize)]])}
+    ${race.trip ? `<div class="rc-meta trip">${career.home ?? "美浦"}からの遠征。${race.tripTired ? "輸送の疲れで調子が 1 段下がる" : "輸送は無事"}</div>` : ""}
     ${career.subNext ? `<div class="rc-meta trip">乗り替わり: このレースはほかの騎手が乗る</div>` : ""}
     ${career.cls === C.CLASSES.length - 1 ? `<div class="rc-meta">クラシック三冠 ${career.giIndex + 1} / 3 戦目</div>` : ""}`;
   $("#btn-train").disabled = career.trained;
   $("#btn-enter").textContent = career.subNext ? "レースの結果を聞く" : "出走する";
   $("#btn-train").textContent = career.trained ? "調教済み" : "調教する";
-  $("#st-ladder").innerHTML = C.CLASSES.map(
-    (c, i) =>
-      `<li class="${i < career.cls ? "done" : i === career.cls ? "now" : ""}">${c.name}</li>`,
-  ).join("");
   $("#st-history").innerHTML = career.history.length
     ? `<tr><th>レース</th><th>条件</th><th class="num">着順</th><th class="num">賞金</th></tr>` +
       [...career.history]
@@ -252,7 +253,7 @@ screens.training = () => {
           cond,
         ]
           .filter(Boolean)
-          .join(" ・ ");
+          .join("。");
         $$("#tr-cards .card").forEach((x) => (x.disabled = true));
         setTimeout(() => show("stable"), 1500);
       }),
@@ -312,10 +313,17 @@ const wakuBadge = (f) => {
 screens.paddock = () => {
   const { race, field } = current;
   const course = C.courseOf(race.course);
-  $("#pd-kicker").textContent = `${race.className} ・ ${race.course}`;
+  $("#pd-kicker").textContent = `${race.course}競馬場 ${race.className}`;
   $("#pd-name").textContent = race.name;
-  $("#pd-sub").textContent =
-    `${race.surface}${race.distance}m ・ ${race.n}頭立て ・ ${course.turn}回り ・ 最後の直線 ${Math.round(course.straight)}m ・ 天気 ${race.weather} ・ 馬場 ${race.going}${current.night ? " ・ ナイター" : ""}`;
+  $("#pd-sub").innerHTML = facts([
+    ["距離", `${race.surface}${race.distance}m`],
+    ["頭数", `${race.n}頭`],
+    ["回り", `${course.turn}回り`],
+    ["最後の直線", `${Math.round(course.straight)}m`],
+    ["天気", race.weather],
+    ["馬場", race.going],
+    current.night && ["時間帯", "ナイター"],
+  ]);
   const rival = field.find((f) => f.isRival);
   $("#pd-rival").hidden = !rival;
   if (rival)
@@ -551,12 +559,15 @@ function onFrame(sim) {
   const order = standings(sim);
   const pos = order.indexOf(me) + 1;
   const rem = Math.max(0, remaining(sim, me));
-  $("#h-pos").textContent = pos;
+  // 順位はランプの数字。変わったときだけ描き直す
+  if (raceState.shownPos !== pos) {
+    raceState.shownPos = pos;
+    $("#h-pos").innerHTML = seg(pos, `${pos}番手`);
+  }
   $("#h-sta").style.width = `${(me.stamina / me.staminaMax) * 100}%`;
   $("#h-charge").style.width = `${me.charge * 100}%`;
   $(".meter.charge").classList.toggle("full", me.charge > 0.95);
   $("#h-remain").textContent = `${Math.ceil(rem)}m`;
-  $("#h-speed").textContent = (me.v * 3.6).toFixed(0);
   $("#h-whips").innerHTML = Array.from(
     { length: WHIPS },
     (_, i) => `<i class="${i < me.whips ? "" : "used"}"></i>`,
@@ -823,15 +834,15 @@ function showResult() {
       : best
         ? `自己ベスト更新! ゴーストに ${(current.ghostTime - me.time).toFixed(2)}秒 勝った`
         : `ゴースト (自己ベスト ${fmtTime(current.ghostTime)}) に ${(me.time - current.ghostTime).toFixed(2)}秒 届かず`;
-  $("#rs-kicker").textContent = `${race.className} ・ ${race.name}`;
+  $("#rs-kicker").textContent = race.name;
   const pl = $("#rs-place");
-  pl.innerHTML = `${place}<small>着 / ${res.length}頭</small>`;
+  pl.innerHTML = `${seg(place, `${place}着`)}<small>着 / ${res.length}頭</small>`;
   pl.className = `place${place === 1 ? " win" : ""}`;
   const behind = res.slice(1, place).reduce((a, r) => a + r.gap, 0);
-  $("#rs-line").textContent =
+  $("#rs-line").innerHTML =
     place === 1
-      ? `勝ちタイム ${fmtTime(res[0].time)} ・ 2着 ${res[1].name} に ${margin(res[1].gap)} 差`
-      : `勝ち馬 ${res[0].name} (${fmtTime(res[0].time)}) から ${margin(behind)} 差`;
+      ? facts([["勝ちタイム", fmtTime(res[0].time)], ["2着", esc(res[1].name)], ["着差", margin(res[1].gap)]])
+      : facts([["勝ち馬", esc(res[0].name)], ["勝ちタイム", fmtTime(res[0].time)], ["勝ち馬との差", margin(behind)]]);
 
   const notes = [];
   let next = current.mode === "career" ? "training" : "quick";
@@ -859,7 +870,7 @@ function showResult() {
         : `宿敵 ${rival.name} (${res.indexOf(rival) + 1}着) に先着`,
     );
   $("#rs-banner").hidden = !notes.length;
-  $("#rs-banner").textContent = notes.join(" ・ ");
+  $("#rs-banner").innerHTML = `<ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>`;
   let acc = 0;
   $("#rs-table").innerHTML =
     `<tr><th class="num">着</th><th class="num">馬番</th><th>馬名</th><th>着差</th><th class="num">人気</th></tr>` +
@@ -971,7 +982,7 @@ screens.hall = () => {
     ? list
         .map(
           (h) =>
-            `<div class="hall-item"><div><b>${esc(h.name)}</b>${h.triple ? ` <span class="crown">三冠</span>` : ""}<small>${h.at} ・ ${h.races}戦${h.wins}勝${h.gi?.length ? ` ・ ${h.gi.map(esc).join("・")}` : ""}</small></div><div>${yen(h.money)}</div></div>`,
+            `<div class="hall-item"><div><b>${esc(h.name)}</b>${h.triple ? ` <span class="crown">三冠</span>` : ""}<small>${h.races}戦${h.wins}勝${h.gi?.length ? `、${h.gi.map(esc).join("、")}` : ""}</small><small>${h.at} 引退</small></div><div>${yen(h.money)}</div></div>`,
         )
         .join("")
     : `<p class="muted">引退した馬がここに並びます。</p>`;
@@ -1105,6 +1116,9 @@ try {
   demo();
   show("title");
   paintGfx();
+  // 公開版だけ: ホーム画面に追加したときオフラインでも遊べるように (開発中とアプリ版では古いファイルが残ると困るので登録しない)
+  if ("serviceWorker" in navigator && location.protocol === "https:" && !window.ReactNativeWebView)
+    navigator.serviceWorker.register("sw.js").catch(() => {});
   await splashMin;
   $("#splash").classList.add("gone");
   setTimeout(() => $("#splash").remove(), 800);

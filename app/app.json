@@ -34,6 +34,12 @@
           "backgroundColor": "#070d0b"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "ef273de4-58d5-451c-b931-0e050173dcf0"
+      }
+    },
+    "owner": "skykabushikigaisya"
   }
 }

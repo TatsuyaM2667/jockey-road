@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>ジョッキーロード</title>
   <meta name="description" content="騎手になって馬を操り、新馬戦からクラシック三冠を目指す 3D 競馬ゲーム">
+  <!-- ホーム画面に追加してアプリのように遊ぶ (PWA)。iPhone・iPad は Safari の共有 → ホーム画面に追加 -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#13201a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ジョッキーロード">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="css/game.css">
   <!-- 開発時はビルドなしでそのまま動かす (公開版は npm run build で 1 つにまとめて縮めたものを使う) -->
   <script type="importmap">{ "imports": { "three": "./vendor/three.webgpu.js", "three/webgpu": "./vendor/three.webgpu.js", "three/tsl": "./vendor/three.tsl.js", "three/addons/": "./vendor/addons/" } }</script>
@@ -17,17 +25,18 @@
   <!-- タイトル -->
   <section class="screen" id="title" data-screen>
     <div class="title-box">
-      <p class="kicker">3D 競馬アクション</p>
-      <h1 class="logo">ジョッキー<span>ロード</span></h1>
-      <p class="lead">騎手になって、新馬戦からクラシック三冠へ。<br>抑えて、ためて、最後の直線で解き放て。</p>
-      <div class="menu">
+      <h1 class="logo">ジョッキーロード</h1>
+      <p class="lead">騎手になって、新馬戦からクラシック三冠へ。</p>
+      <div class="actions">
         <button class="btn primary big" id="btn-continue" hidden>続きから</button>
         <button class="btn primary big" id="btn-new">キャリアを始める</button>
-        <button class="btn" id="btn-quick">クイックレース</button>
-        <button class="btn" id="btn-help">遊び方</button>
-        <button class="btn" id="btn-hall">殿堂</button>
-        <button class="btn" id="btn-rank">ランキング</button>
       </div>
+      <nav class="list" aria-label="メニュー">
+        <button class="list-row" id="btn-quick">クイックレース</button>
+        <button class="list-row" id="btn-rank">ランキング</button>
+        <button class="list-row" id="btn-hall">殿堂</button>
+        <button class="list-row" id="btn-help">遊び方</button>
+      </nav>
     </div>
     <p class="credit">馬の 3D モデル: Quaternius (CC0)</p>
   </section>
@@ -50,11 +59,9 @@
         <div>
           <p class="kicker">厩舎</p>
           <h2 id="st-name"></h2>
-          <p class="muted" id="st-sub"></p>
+          <div id="st-sub"></div>
           <div id="st-stats"></div>
-          <div class="cond" id="st-cond"></div>
-          <div class="skills" id="st-skills"></div>
-          <div class="rival" id="st-rival"></div>
+          <p class="rival" id="st-rival"></p>
         </div>
         <div>
           <p class="kicker">次のレース</p>
@@ -63,7 +70,6 @@
             <button class="btn" id="btn-train">調教する</button>
             <button class="btn primary big" id="btn-enter">出走する</button>
           </div>
-          <ol class="ladder" id="st-ladder"></ol>
         </div>
       </div>
       <details class="history"><summary>戦績</summary><table id="st-history"></table></details>
@@ -102,7 +108,7 @@
     <div class="panel wide">
       <p class="kicker" id="pd-kicker"></p>
       <h2 id="pd-name"></h2>
-      <p class="muted" id="pd-sub"></p>
+      <div id="pd-sub"></div>
       <p class="rival-line" id="pd-rival" hidden></p>
       <div class="table-wrap"><table class="field" id="pd-field"></table></div>
       <div class="keys">
@@ -115,7 +121,7 @@
   <!-- レース中の表示 -->
   <section class="screen hud" id="race" data-screen hidden>
     <div class="hud-top">
-      <div class="pos"><b id="h-pos">-</b><span id="h-of">/ -</span></div>
+      <div class="pos"><b id="h-pos"></b><span id="h-of">/ -</span></div>
       <div class="ticker" id="h-ticker" aria-live="polite"></div>
       <canvas class="minimap" id="h-map" width="220" height="140" aria-label="コース図"></canvas>
     </div>
@@ -127,7 +133,7 @@
       <div class="meters">
         <div class="meter"><span>スタミナ</span><div class="bar"><i id="h-sta"></i></div></div>
         <div class="meter charge"><span>脚ため</span><div class="bar"><i id="h-charge"></i></div></div>
-        <div class="readout"><b id="h-remain">-</b><span>残り</span><b id="h-speed">-</b><span>km/h</span><span class="whips" id="h-whips"></span></div>
+        <div class="readout"><b id="h-remain">-</b><span>残り</span><span class="whips" id="h-whips"></span></div>
         <div class="mode" id="h-mode">巡航</div>
       </div>
       <div class="pad" id="pad">
@@ -150,7 +156,7 @@
     <div class="panel wide">
       <p class="kicker" id="rs-kicker"></p>
       <div class="place" id="rs-place"></div>
-      <p class="rs-line" id="rs-line"></p>
+      <div id="rs-line"></div>
       <div class="banner" id="rs-banner" hidden></div>
       <div class="table-wrap"><table class="field" id="rs-table"></table></div>
       <div class="row"><button class="btn" id="rs-replay">リプレイ</button><button class="btn" id="rs-again">もう一度</button><button class="btn primary big" id="rs-next">次へ</button></div>
@@ -225,15 +231,12 @@
     <button class="btn small" id="t-voice">実況</button>
     <button class="btn small" id="t-gfx">画質: 高</button>
   </div>
-  <!-- 起動スプラッシュ: 3D の準備中に流す。走路の白線が流れ、ロゴが差し込む -->
+  <!-- 起動スプラッシュ: 掲示板の板にロゴ。下の小さなランプが順に点いて、読み込み中だと分かる -->
   <div class="splash" id="splash" aria-label="ジョッキーロード 起動中">
-    <div class="splash-track" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <div class="splash-dust" aria-hidden="true"></div>
     <div class="splash-logo">
-      <p class="kicker">3D 競馬アクション</p>
-      <h1 class="logo">ジョッキー<span>ロード</span></h1>
-      <div class="splash-bar"><i></i></div>
-      <p class="splash-msg" id="splash-msg">ゲートへ向かっています…</p>
+      <h1 class="logo">ジョッキーロード</h1>
+      <div class="splash-bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <p class="splash-msg" id="splash-msg"></p>
     </div>
   </div>
 

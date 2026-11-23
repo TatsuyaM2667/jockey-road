@@ -41,6 +41,39 @@ export async function bundleJs() {
   return out.outputFiles[0].text;
 }
 
+/**
+ * オフライン用の service worker。ページ (index.html) は通信を優先して新しい版を取り、つながらなければ保存した版。
+ * ほかのファイルは名前にハッシュが付いているので、保存したものをそのまま使う。ランキング (別のサイト) には触らない
+ */
+const serviceWorker = (cache, files) => `const CACHE = ${JSON.stringify(cache)};
+const FILES = ${JSON.stringify(files)};
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
+  self.skipWaiting();
+});
+self.addEventListener("activate", (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
+  self.clients.claim();
+});
+self.addEventListener("fetch", (e) => {
+  const req = e.request;
+  if (req.method !== "GET" || new URL(req.url).origin !== location.origin) return;
+  if (req.mode === "navigate") {
+    e.respondWith(
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put("./", copy));
+          return res;
+        })
+        .catch(() => caches.match("./")),
+    );
+    return;
+  }
+  e.respondWith(caches.match(req).then((hit) => hit || fetch(req)));
+});
+`;
+
 const hash = (buf) => createHash("sha256").update(buf).digest("hex").slice(0, 10);
 
 async function main() {
@@ -69,10 +102,19 @@ async function main() {
   swap('<script type="module" src="js/main.js"></script>', `<script type="module" src="${jsName}"></script>`);
   writeFileSync(join(dist, "index.html"), html);
 
+  // ホーム画面に追加 (PWA) の部品と、オフラインでも遊べるようにする service worker
+  mkdirSync(join(dist, "icons"), { recursive: true });
+  copyFileSync(join(root, "manifest.webmanifest"), join(dist, "manifest.webmanifest"));
+  const icons = ["icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
+  for (const f of icons) copyFileSync(join(root, f), join(dist, f));
+  const files = ["./", jsName, cssName, "wasm/engine.wasm", "models/horse.glb", "manifest.webmanifest", ...icons];
+  const cache = `jockey-road-${hash(files.join() + readFileSync(join(root, "wasm/engine.wasm")).length)}`;
+  writeFileSync(join(dist, "sw.js"), serviceWorker(cache, files));
+
   // Cloudflare Pages のヘッダー: ハッシュ付きのファイルは 1 年、wasm とモデルは 1 日キャッシュ
   writeFileSync(
     join(dist, "_headers"),
-    `/js/*\n  Cache-Control: public, max-age=31536000, immutable\n/css/*\n  Cache-Control: public, max-age=31536000, immutable\n/wasm/*\n  Cache-Control: public, max-age=86400\n/models/*\n  Cache-Control: public, max-age=86400\n/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n`,
+    `/js/*\n  Cache-Control: public, max-age=31536000, immutable\n/css/*\n  Cache-Control: public, max-age=31536000, immutable\n/wasm/*\n  Cache-Control: public, max-age=86400\n/sw.js\n  Cache-Control: no-cache\n/models/*\n  Cache-Control: public, max-age=86400\n/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n`,
   );
   const kb = (n) => `${(n / 1024).toFixed(0)}KB`;
   console.log(`dist/ を書き出しました: ${jsName} ${kb(js.length)}、${cssName} ${kb(css.length)}、engine.wasm ${kb(readFileSync(join(root, "wasm/engine.wasm")).length)}`);

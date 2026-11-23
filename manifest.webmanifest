@@ -1,0 +1,17 @@
+{
+  "name": "ジョッキーロード",
+  "short_name": "ジョッキーロード",
+  "description": "騎手になって馬を操り、新馬戦からクラシック三冠を目指す 3D 競馬ゲーム",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#13201a",
+  "theme_color": "#13201a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

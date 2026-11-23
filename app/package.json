@@ -15,11 +15,14 @@
   "scripts": {
     "bundle-game": "node scripts/bundle-game.mjs",
     "prestart": "npm run bundle-game",
-    "start": "expo start",
+    "start": "expo start --tunnel",
     "preandroid": "npm run bundle-game",
     "android": "expo start --android",
     "preios": "npm run bundle-game",
-    "ios": "expo start --ios"
+    "ios": "expo start --ios",
+    "prestart:lan": "npm run bundle-game",
+    "start:lan": "expo start",
+    "eas-build-post-install": "npm --prefix .. ci && npm run bundle-game"
   },
   "private": true
 }
