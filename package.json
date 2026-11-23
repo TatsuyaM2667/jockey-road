@@ -1,0 +1,10 @@
+{
+  "name": "jockey-road",
+  "private": true,
+  "type": "module",
+  "description": "騎手になって馬を操る 3D 競馬ゲーム (依存パッケージなし)",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test tests/ server/"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+.wrangler/
+app/.expo/
+app/dist/
+app/ios/
+app/android/
+app/assets/game.html
+*.log

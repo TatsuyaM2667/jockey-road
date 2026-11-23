@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="ja" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ジョッキーロード</title>
+  <meta name="description" content="騎手になって馬を操り、新馬戦からクラシック三冠を目指す 3D 競馬ゲーム">
+  <link rel="stylesheet" href="css/game.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+  <!-- 3D の舞台はずっと後ろに置き、画面 (screen) を上に重ねる -->
+  <div class="stage" id="stage"><canvas id="canvas"></canvas></div>
+  <canvas class="confetti" id="confetti" aria-hidden="true"></canvas>
+
+  <!-- タイトル -->
+  <section class="screen" id="title" data-screen>
+    <div class="title-box">
+      <p class="kicker">3D 競馬アクション</p>
+      <h1 class="logo">ジョッキー<span>ロード</span></h1>
+      <p class="lead">騎手になって、新馬戦からクラシック三冠へ。<br>抑えて、ためて、最後の直線で解き放て。</p>
+      <div class="menu">
+        <button class="btn primary big" id="btn-continue" hidden>続きから</button>
+        <button class="btn primary big" id="btn-new">キャリアを始める</button>
+        <button class="btn" id="btn-quick">クイックレース</button>
+        <button class="btn" id="btn-help">遊び方</button>
+        <button class="btn" id="btn-hall">殿堂</button>
+        <button class="btn" id="btn-rank">ランキング</button>
+      </div>
+    </div>
+    <p class="credit">馬の 3D モデル: Quaternius (CC0)</p>
+  </section>
+
+  <!-- 馬選び -->
+  <section class="screen panel-screen" id="select" data-screen hidden>
+    <div class="panel wide">
+      <h2>相棒を選ぼう</h2>
+      <p class="muted">この馬と一緒にキャリアを歩みます。脚質で得意な走り方が違います。</p>
+      <div class="cards" id="cand"></div>
+      <div class="row"><button class="btn" data-go="title">戻る</button></div>
+    </div>
+  </section>
+
+  <!-- 厩舎 (キャリアの拠点) -->
+  <section class="screen panel-screen" id="stable" data-screen hidden>
+    <div class="panel wide">
+      <div class="notes" id="st-notes" hidden aria-live="polite"></div>
+      <div class="stable-grid">
+        <div>
+          <p class="kicker">厩舎</p>
+          <h2 id="st-name"></h2>
+          <p class="muted" id="st-sub"></p>
+          <div id="st-stats"></div>
+          <div class="cond" id="st-cond"></div>
+          <div class="skills" id="st-skills"></div>
+          <div class="rival" id="st-rival"></div>
+        </div>
+        <div>
+          <p class="kicker">次のレース</p>
+          <div class="race-card" id="st-next"></div>
+          <div class="row">
+            <button class="btn" id="btn-train">調教する</button>
+            <button class="btn primary big" id="btn-enter">出走する</button>
+          </div>
+          <ol class="ladder" id="st-ladder"></ol>
+        </div>
+      </div>
+      <details class="history"><summary>戦績</summary><table id="st-history"></table></details>
+      <div class="row end"><button class="btn small" data-go="title">タイトルへ</button><button class="btn small danger" id="btn-retire">引退させる</button></div>
+    </div>
+  </section>
+
+  <!-- 調教 -->
+  <section class="screen panel-screen" id="training" data-screen hidden>
+    <div class="panel wide">
+      <h2>調教メニュー</h2>
+      <p class="muted">次のレースまでに 1 つだけ選べます。調子が悪いときは休ませるのも手。</p>
+      <div class="cards" id="tr-cards"></div>
+      <p class="tr-result" id="tr-result" aria-live="polite"></p>
+      <div class="row"><button class="btn" data-go="stable">厩舎へ戻る</button></div>
+    </div>
+  </section>
+
+  <!-- クイックレース -->
+  <section class="screen panel-screen" id="quick" data-screen hidden>
+    <div class="panel">
+      <h2>クイックレース</h2>
+      <div class="form">
+        <label>競馬場 <select id="q-course"></select></label>
+        <label>距離 <select id="q-dist"><option>1200</option><option>1600</option><option selected>2000</option><option>2400</option><option>3000</option></select></label>
+        <label>馬場 <select id="q-surface"><option>芝</option><option>ダート</option></select></label>
+        <label>相手の強さ <select id="q-class"></select></label>
+        <label>時間帯 <select id="q-night"><option value="0">昼</option><option value="1">ナイター</option></select></label>
+      </div>
+      <div class="row"><button class="btn" data-go="title">戻る</button><button class="btn primary big" id="q-start">出走表を見る</button></div>
+    </div>
+  </section>
+
+  <!-- パドック (出走表) -->
+  <section class="screen panel-screen" id="paddock" data-screen hidden>
+    <div class="panel wide">
+      <p class="kicker" id="pd-kicker"></p>
+      <h2 id="pd-name"></h2>
+      <p class="muted" id="pd-sub"></p>
+      <p class="rival-line" id="pd-rival" hidden></p>
+      <div class="table-wrap"><table class="field" id="pd-field"></table></div>
+      <div class="keys">
+        <span><kbd>W</kbd><kbd>↑</kbd> 押す</span><span><kbd>S</kbd><kbd>↓</kbd> 抑える</span><span><kbd>A</kbd><kbd>D</kbd><kbd>←</kbd><kbd>→</kbd> 進路</span><span><kbd>Space</kbd> ムチ (直線)</span><span><kbd>C</kbd> カメラ</span>
+      </div>
+      <div class="row"><button class="btn" id="pd-back">戻る</button><button class="btn primary big" id="pd-go">ゲートへ</button></div>
+    </div>
+  </section>
+
+  <!-- レース中の表示 -->
+  <section class="screen hud" id="race" data-screen hidden>
+    <div class="hud-top">
+      <div class="pos"><b id="h-pos">-</b><span id="h-of">/ -</span></div>
+      <div class="ticker" id="h-ticker" aria-live="polite"></div>
+      <canvas class="minimap" id="h-map" width="220" height="140" aria-label="コース図"></canvas>
+    </div>
+    <div class="hud-mid">
+      <div class="countdown" id="h-count"></div>
+      <div class="toast" id="h-toast"></div>
+    </div>
+    <div class="hud-bottom">
+      <div class="meters">
+        <div class="meter"><span>スタミナ</span><div class="bar"><i id="h-sta"></i></div></div>
+        <div class="meter charge"><span>脚ため</span><div class="bar"><i id="h-charge"></i></div></div>
+        <div class="readout"><b id="h-remain">-</b><span>残り</span><b id="h-speed">-</b><span>km/h</span><span class="whips" id="h-whips"></span></div>
+        <div class="mode" id="h-mode">巡航</div>
+      </div>
+      <div class="pad" id="pad">
+        <div class="pad-lr">
+          <button class="pb" data-k="left" aria-label="内へ">内</button>
+          <button class="pb" data-k="right" aria-label="外へ">外</button>
+        </div>
+        <div class="pad-act">
+          <button class="pb" data-k="hold">抑える</button>
+          <button class="pb push" data-k="push">押す</button>
+          <button class="pb whip" data-k="whip">ムチ</button>
+        </div>
+      </div>
+      <div class="hud-tools"><button class="btn small" id="h-cam">カメラ: 騎手</button><button class="btn small" id="h-quit">やめる</button></div>
+    </div>
+  </section>
+
+  <!-- 結果 -->
+  <section class="screen panel-screen" id="result" data-screen hidden>
+    <div class="panel wide">
+      <p class="kicker" id="rs-kicker"></p>
+      <div class="place" id="rs-place"></div>
+      <p class="rs-line" id="rs-line"></p>
+      <div class="banner" id="rs-banner" hidden></div>
+      <div class="table-wrap"><table class="field" id="rs-table"></table></div>
+      <div class="row"><button class="btn" id="rs-replay">リプレイ</button><button class="btn" id="rs-again">もう一度</button><button class="btn primary big" id="rs-next">次へ</button></div>
+    </div>
+  </section>
+
+  <!-- 引退 -->
+  <section class="screen panel-screen" id="ending" data-screen hidden>
+    <div class="panel">
+      <p class="kicker">引退</p>
+      <h2 id="ed-title"></h2>
+      <p id="ed-text"></p>
+      <div class="rank-form" id="ed-rank" hidden>
+        <label>騎手名 <input id="ed-jockey" maxlength="12" autocomplete="nickname" placeholder="12 文字まで"></label>
+        <button class="btn" id="ed-send">ランキングに登録</button>
+        <p class="muted" id="ed-rank-msg" aria-live="polite"></p>
+      </div>
+      <div class="row"><button class="btn primary big" id="ed-new">次の馬でキャリアを始める</button><button class="btn" data-go="hall">殿堂を見る</button></div>
+    </div>
+  </section>
+
+  <!-- 殿堂 -->
+  <section class="screen panel-screen" id="hall" data-screen hidden>
+    <div class="panel">
+      <h2>殿堂</h2>
+      <div id="hall-list"></div>
+      <div class="row"><button class="btn" data-go="title">戻る</button></div>
+    </div>
+  </section>
+
+  <!-- リプレイ -->
+  <section class="screen hud replay" id="replay" data-screen hidden>
+    <div class="replay-bar"><b>リプレイ</b><button class="btn small" id="rp-cam">カメラ: 中継</button><button class="btn small" id="rp-back">結果に戻る</button></div>
+  </section>
+
+  <!-- オンラインのランキング -->
+  <section class="screen panel-screen" id="ranking" data-screen hidden>
+    <div class="panel wide">
+      <h2>ランキング</h2>
+      <p class="muted">引退した馬の獲得賞金で競う、みんなのランキング。キャリアを終えると登録できます。</p>
+      <div class="table-wrap" id="rank-list"></div>
+      <div class="row"><button class="btn" data-go="title">戻る</button></div>
+    </div>
+  </section>
+
+  <!-- 遊び方 -->
+  <section class="screen panel-screen" id="help" data-screen hidden>
+    <div class="panel wide help">
+      <h2>遊び方</h2>
+      <div class="help-grid">
+        <div><h3>スタート</h3><p>ゲートが開いた瞬間に <kbd>押す</kbd>。早いほど好スタート、遅れると出遅れ。</p></div>
+        <div><h3>押す・抑える</h3><p><kbd>押す</kbd> は速いがスタミナを大きく使う。<kbd>抑える</kbd> は遅いがスタミナが減りにくく、<b>脚ため</b> がたまる。何も押さなければ巡航。</p></div>
+        <div><h3>脚ため</h3><p>中盤に抑えたり、前の馬の真後ろ (風よけ) にいるとたまる。残り 700m から押すと、たまった分だけ鋭く伸びる。</p></div>
+        <div><h3>進路</h3><p>コーナーは外を回るほど遠回り。でも内で前が詰まると抜け出せない。<b>前が壁</b> になったら外へ。</p></div>
+        <div><h3>ムチ</h3><p>最後の直線で 4 回まで。一瞬ぐっと伸びるが、スタミナを少し使う。</p></div>
+        <div><h3>追い比べ</h3><p>残り 400m で横に馬体を併せると、両方が伸びる。根性の強い馬ほど前に出る。真後ろではなく、半馬身以内の真横につけるのがコツ。</p></div>
+        <div><h3>天気と馬場</h3><p>雨で馬場が渋ると (稍重・重・不良)、芝は遅くなりスタミナも余計に使う。ダートは少し速くなる。パドックで確かめて、仕掛けどころを考えよう。</p></div>
+        <div><h3>スキル</h3><p>2勝クラス・オープン・GII に上がると、2 つの候補から 1 つ覚えられる (末脚・根性・道悪巧者など)。</p></div>
+        <div><h3>キャリアのできごと</h3><p>ケガ (能力が落ちて調教できない)、遠征 (輸送で調子が落ちることがある)、乗り替わり (3 戦続けて掲示板を外すと警告。次も外すと 1 戦ほかの騎手が乗る)。</p></div>
+        <div><h3>リプレイとゴースト</h3><p>結果画面からリプレイを見られる。同じコース・馬場・距離の自己ベストは青いゴーストになって一緒に走る。</p></div>
+        <div><h3>スタミナ切れ</h3><p>0 になると脚が上がって失速する。長い距離ほど配分が大事。</p></div>
+        <div><h3>キャリア</h3><p>1 着で次のクラスへ。レースごとに調教で能力を伸ばし、最後は GI の三冠 (皐月賞・日本ダービー・菊花賞) に挑む。宿敵もあなたと一緒に強くなる。</p></div>
+        <div><h3>操作</h3><p>キーボード: <kbd>W</kbd>/<kbd>↑</kbd> 押す、<kbd>S</kbd>/<kbd>↓</kbd> 抑える、<kbd>A</kbd><kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> 進路、<kbd>Space</kbd> ムチ、<kbd>C</kbd> カメラ。スマホは画面下のボタン。</p></div>
+      </div>
+      <div class="row"><button class="btn" id="help-back">戻る</button></div>
+    </div>
+  </section>
+
+  <!-- 設定 (どの画面からでも) -->
+  <div class="corner">
+    <button class="btn small" id="t-sfx">効果音</button>
+    <button class="btn small" id="t-voice">実況</button>
+    <button class="btn small" id="t-gfx">画質: 高</button>
+  </div>
+  <!-- 起動スプラッシュ: 3D の準備中に流す。走路の白線が流れ、ロゴが差し込む -->
+  <div class="splash" id="splash" aria-label="ジョッキーロード 起動中">
+    <div class="splash-track" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="splash-dust" aria-hidden="true"></div>
+    <div class="splash-logo">
+      <p class="kicker">3D 競馬アクション</p>
+      <h1 class="logo">ジョッキー<span>ロード</span></h1>
+      <div class="splash-bar"><i></i></div>
+      <p class="splash-msg" id="splash-msg">ゲートへ向かっています…</p>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

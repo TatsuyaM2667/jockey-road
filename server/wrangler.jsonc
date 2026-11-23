@@ -1,0 +1,13 @@
+// ランキング API の設定。デプロイ: cd server && npx wrangler deploy
+{
+  "name": "jockey-road-ranking",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jockey-road-ranking",
+      "database_id": "dc35dc88-81b6-46da-81fc-b0bd68744a4a"
+    }
+  ]
+}
