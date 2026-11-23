@@ -69,7 +69,7 @@ export class Sound {
   }
   setVoice(on) {
     this.voice = on;
-    if (!on) speechSynthesis?.cancel();
+    if (!on) window.speechSynthesis?.cancel();
     this.savePref();
   }
 

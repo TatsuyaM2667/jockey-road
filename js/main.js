@@ -410,7 +410,7 @@ function startRace() {
 }
 function endRace() {
   raceState?.timers.forEach(clearTimeout);
-  speechSynthesis?.cancel();
+  window.speechSynthesis?.cancel();
   sound.crowd(0);
   sound.rain(0);
   raceState = null;

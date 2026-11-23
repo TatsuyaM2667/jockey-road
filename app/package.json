@@ -1,0 +1,28 @@
+{
+  "name": "jockey-road-app",
+  "version": "1.0.0",
+  "main": "index.js",
+  "dependencies": {
+    "expo": "~58.0.26",
+    "expo-haptics": "~58.0.8",
+    "expo-speech": "~58.0.4",
+    "expo-splash-screen": "~58.0.14",
+    "expo-status-bar": "~58.0.5",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-webview": "14.0.1"
+  },
+  "scripts": {
+    "bundle-game": "node scripts/bundle-game.mjs",
+    "prestart": "npm run bundle-game",
+    "start": "expo start",
+    "preandroid": "npm run bundle-game",
+    "android": "expo start --android",
+    "preios": "npm run bundle-game",
+    "ios": "expo start --ios"
+  },
+  "private": true,
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
